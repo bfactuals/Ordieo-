@@ -37,9 +37,9 @@ android {
         ?: keystoreProps.getProperty("storeFile")?.let { "${rootDir}/$it" }
         ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD") ?: keystoreProps.getProperty("storePassword")
-      keyAlias = keystoreProps.getProperty("keyAlias") ?: "upload"
-      keyPassword = System.getenv("KEY_PASSWORD") ?: keystoreProps.getProperty("keyPassword")
+      storePassword = (System.getenv("STORE_PASSWORD") ?: keystoreProps.getProperty("storePassword"))?.trim()
+      keyAlias = (System.getenv("KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias") ?: "upload").trim()
+      keyPassword = (System.getenv("KEY_PASSWORD") ?: keystoreProps.getProperty("keyPassword"))?.trim()
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
@@ -52,7 +52,11 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
+      ndk {
+        abiFilters += listOf("arm64-v8a")
+      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
