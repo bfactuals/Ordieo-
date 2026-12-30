@@ -42,6 +42,11 @@ import com.example.data.model.TranscriptSegment
 import com.example.data.model.VideoCompressPreset
 import com.example.data.model.WordChunkMode
 import com.example.AppConfig
+import com.example.data.offline.OfflineLanguageOption
+import com.example.data.offline.TinyAsrModelManager
+import com.example.data.offline.TinyAsrPackId
+import com.example.data.offline.TinyAsrPackState
+import com.example.data.offline.TinyAsrService
 import com.example.data.remote.AiRequestConfig
 import com.example.data.remote.AiService
 import com.example.data.remote.ApiKeyInvalidException
@@ -89,6 +94,10 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
     private val remoteConfigFetcher = RemoteConfigFetcher()
     private val audioPlayer = AudioPlayerController(viewModelScope)
     private val voiceRecorder = VoiceRecorderController(appContext, viewModelScope)
+    private val tinyAsrModelManager = TinyAsrModelManager(appContext)
+    private val tinyAsrService = TinyAsrService(tinyAsrModelManager)
+
+    val offlinePackStates: StateFlow<List<TinyAsrPackState>> = tinyAsrModelManager.packStates
 
     val settings: StateFlow<AppSettings> = preferencesManager.settingsFlow.stateIn(
         scope = viewModelScope,
@@ -766,6 +775,114 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
             }.orEmpty()
             Pair(title, text)
         }.getOrNull()
+    }
+
+    // --- Offline TinyASR Model Management & On-Device Transcription ---
+
+    fun downloadOfflinePack(pack: TinyAsrPackId) {
+        viewModelScope.launch {
+            val result = tinyAsrModelManager.downloadPack(pack)
+            result.onSuccess {
+                _toastEvents.tryEmit(ToastEvent.Info("${pack.title} downloaded"))
+            }.onFailure { err ->
+                if (err.message != "Download cancelled") {
+                    _toastEvents.tryEmit(ToastEvent.Error(err.message ?: "Download failed"))
+                }
+            }
+        }
+    }
+
+    fun cancelOfflineDownload(pack: TinyAsrPackId) {
+        tinyAsrModelManager.cancelDownload(pack)
+    }
+
+    fun deleteOfflinePack(pack: TinyAsrPackId) {
+        tinyAsrService.release()
+        tinyAsrModelManager.deletePack(pack)
+        _toastEvents.tryEmit(ToastEvent.Info("Removed ${pack.title}"))
+    }
+
+    fun transcribeActiveProjectOffline(option: OfflineLanguageOption) {
+        val current = _activeProject.value ?: return
+        val audioPath = current.audioFilePath
+        if (audioPath.isNullOrBlank() || !File(audioPath).exists()) {
+            _toastEvents.tryEmit(ToastEvent.Error("No local audio file attached to this project"))
+            return
+        }
+
+        viewModelScope.launch {
+            _processingState.value = ProcessingOverlayState(
+                isVisible = true,
+                steps = if (option.convertToHinglishAfter) {
+                    listOf(
+                        ProcessingStep.TRANSCRIBING,
+                        ProcessingStep.CONVERTING_HINGLISH,
+                        ProcessingStep.DONE
+                    )
+                } else {
+                    listOf(ProcessingStep.TRANSCRIBING, ProcessingStep.DONE)
+                },
+                currentStepIndex = 0,
+                detail = "Preparing on-device ${option.label} transcription..."
+            )
+
+            try {
+                val rawSegments = tinyAsrService.transcribeFile(
+                    audioFile = File(audioPath),
+                    option = option,
+                    durationMs = current.audioDurationMs,
+                    onStatus = { status ->
+                        _processingState.value = _processingState.value.copy(detail = status)
+                    }
+                )
+
+                val correctedOriginal = SrtEngine.applyAutoCorrectDictionary(
+                    segments = rawSegments,
+                    rules = settings.value.autoCorrectRules
+                )
+
+                val finalHinglish = if (option.convertToHinglishAfter) {
+                    _processingState.value = _processingState.value.copy(
+                        currentStepIndex = 1,
+                        detail = "Converting Hindi to Roman Hinglish offline..."
+                    )
+                    val transliterated = SrtEngine.transliterateDevanagariToHinglishOffline(correctedOriginal)
+                    SrtEngine.applyAutoCorrectDictionary(
+                        segments = transliterated,
+                        rules = settings.value.autoCorrectRules
+                    )
+                } else {
+                    null
+                }
+
+                val latest = _activeProject.value ?: current
+                val updated = latest.copy(
+                    originalSegments = correctedOriginal,
+                    englishSegments = null,
+                    hinglishSegments = finalHinglish,
+                    languageMode = if (option.convertToHinglishAfter) LanguageMode.HINGLISH else LanguageMode.ORIGINAL,
+                    updatedAt = System.currentTimeMillis()
+                )
+                _activeProject.value = updated
+                repository.saveProject(updated)
+                removePendingJob(updated.id, PendingJobType.TRANSCRIBE)
+                refreshStorageStats()
+
+                val doneIdx = _processingState.value.steps.lastIndex.coerceAtLeast(0)
+                _processingState.value = _processingState.value.copy(
+                    currentStepIndex = doneIdx,
+                    detail = "On-device transcription complete!"
+                )
+                delay(350L)
+                _processingState.value = ProcessingOverlayState(isVisible = false)
+                _toastEvents.tryEmit(
+                    ToastEvent.Info("Transcribed ${correctedOriginal.size} segments offline (${option.label})")
+                )
+            } catch (e: Exception) {
+                _processingState.value = ProcessingOverlayState(isVisible = false)
+                _toastEvents.tryEmit(ToastEvent.Error(e.message ?: "Offline transcription failed"))
+            }
+        }
     }
 
     // --- On-Demand AI Transcription ("Transcribe Now" / "Re-Transcribe") ---
@@ -2059,5 +2176,6 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
         splitQueueJob?.cancel()
         audioPlayer.release()
         voiceRecorder.cancelRecording()
+        tinyAsrService.release()
     }
 }

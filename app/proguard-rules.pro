@@ -24,3 +24,9 @@
 -dontwarn org.bouncycastle.jsse.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# Preserve TinyASR JNI bridge class and native methods
+-keep class com.example.data.offline.TinyAsrNative {
+    native <methods>;
+    public static ** isAvailable;
+}

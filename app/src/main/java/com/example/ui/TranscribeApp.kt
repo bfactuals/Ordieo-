@@ -52,11 +52,13 @@ import com.example.CREATOR_CONFIG
 import com.example.data.model.AudioSaveBehavior
 import com.example.data.model.CompressMediaType
 import com.example.data.model.ThemeMode
+import com.example.ui.components.EngineChoiceDialog
 import com.example.ui.components.HinglishConverterModal
 import com.example.ui.components.MissingApiKeyDialog
 import com.example.ui.components.ProcessingOverlay
 import com.example.ui.components.SettingsModalFlow
 import com.example.ui.components.SettingsSubPage
+import com.example.ui.components.TranscribeChooserSheet
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.components.UsageModalDialog
 import com.example.ui.components.VoiceRecorderDialog
@@ -93,6 +95,7 @@ fun TranscribeApp(
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val recordingState by viewModel.recordingState.collectAsStateWithLifecycle()
     val storageStats by viewModel.storageStats.collectAsStateWithLifecycle()
+    val offlinePackStates by viewModel.offlinePackStates.collectAsStateWithLifecycle()
     val processingState by viewModel.processingState.collectAsStateWithLifecycle()
     val isTranslatingEnglish by viewModel.isTranslatingEnglish.collectAsStateWithLifecycle()
     val isConvertingHinglish by viewModel.isConvertingHinglish.collectAsStateWithLifecycle()
@@ -120,6 +123,8 @@ fun TranscribeApp(
     var showSettingsModal by remember { mutableStateOf(false) }
     var settingsInitialPage by remember { mutableStateOf(SettingsSubPage.ROOT) }
     var showHinglishModal by remember { mutableStateOf(false) }
+    var showTranscribeChooser by remember { mutableStateOf(false) }
+    var showHinglishEngineDialog by remember { mutableStateOf(false) }
     var hinglishImportedTitle by remember { mutableStateOf("") }
     var hinglishImportedContent by remember { mutableStateOf("") }
 
@@ -396,7 +401,7 @@ fun TranscribeApp(
                                 }
                             },
                             onSave = { viewModel.saveActiveProject() },
-                            onTranscribeNow = { viewModel.transcribeActiveProject() },
+                            onTranscribeNow = { showTranscribeChooser = true },
                             onTogglePlayPause = { viewModel.togglePlayPause() },
                             onCyclePlaybackSpeed = { viewModel.cyclePlaybackSpeed() },
                             onSeekTo = { pos, auto -> viewModel.seekTo(pos, auto) },
@@ -404,7 +409,13 @@ fun TranscribeApp(
                             onSelectLanguageMode = { viewModel.selectLanguageMode(it) },
                             onTranslateToEnglish = { viewModel.translateActiveToEnglish() },
                             onConvertHinglishOffline = { viewModel.convertActiveToHinglishOffline() },
-                            onSmartSpellFixHinglish = { viewModel.smartSpellFixActiveHinglish() },
+                            onSmartSpellFixHinglish = {
+                                if (settings.activeApiKey.isNotBlank()) {
+                                    showHinglishEngineDialog = true
+                                } else {
+                                    viewModel.convertActiveToHinglishOffline()
+                                }
+                            },
                             onUpdateSegmentText = { id, text -> viewModel.updateSegmentText(id, text) },
                             onSplitSegment = { id -> viewModel.splitSegment(id) },
                             onMergeSegmentWithNext = { id -> viewModel.mergeSegmentWithNext(id) },
@@ -495,15 +506,46 @@ fun TranscribeApp(
                 )
             }
 
+            if (showTranscribeChooser) {
+                TranscribeChooserSheet(
+                    hasApiKey = settings.activeApiKey.isNotBlank(),
+                    apiProviderLabel = settings.provider.displayName,
+                    packStates = offlinePackStates,
+                    onDismiss = { showTranscribeChooser = false },
+                    onUseApi = { viewModel.transcribeActiveProject() },
+                    onSelectOfflineLanguage = { option -> viewModel.transcribeActiveProjectOffline(option) },
+                    onDownloadPack = { pack -> viewModel.downloadOfflinePack(pack) },
+                    onOpenOfflineModels = {
+                        settingsInitialPage = SettingsSubPage.OFFLINE_MODELS
+                        showSettingsModal = true
+                    }
+                )
+            }
+
+            if (showHinglishEngineDialog) {
+                EngineChoiceDialog(
+                    title = "Convert to Hinglish",
+                    subtitle = "Choose whether to convert on your phone (offline transliteration) or using your API (${settings.provider.displayName}) only.",
+                    apiProviderLabel = settings.provider.displayName,
+                    onUsePhone = { viewModel.convertActiveToHinglishOffline() },
+                    onUseApi = { viewModel.smartSpellFixActiveHinglish() },
+                    onDismiss = { showHinglishEngineDialog = false }
+                )
+            }
+
             // Native-Style Settings Modal with Sub-Screens
             if (showSettingsModal) {
                 SettingsModalFlow(
                     settings = settings,
                     storageStats = storageStats,
+                    offlinePackStates = offlinePackStates,
                     remoteConfig = remoteConfig,
                     isCheckingUpdate = isCheckingUpdate,
                     initialPage = settingsInitialPage,
                     onDismiss = { showSettingsModal = false },
+                    onDownloadOfflinePack = { viewModel.downloadOfflinePack(it) },
+                    onCancelOfflineDownload = { viewModel.cancelOfflineDownload(it) },
+                    onDeleteOfflinePack = { viewModel.deleteOfflinePack(it) },
                     onRefreshStorage = { viewModel.refreshStorageStats() },
                     onSelectThemeMode = { viewModel.setThemeMode(it) },
                     onSelectProvider = { viewModel.selectProvider(it) },

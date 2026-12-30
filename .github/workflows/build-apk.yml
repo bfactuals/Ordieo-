@@ -22,6 +22,39 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
+      - name: Set up Rust (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo registry & TinyASR build
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/tinyasr/target
+          key: tinyasr-${{ runner.os }}-${{ hashFiles('third_party/tinyasr/Cargo.toml', 'third_party/tinyasr/src/**') }}
+
+      - name: Build TinyASR static library (arm64-v8a)
+        shell: bash
+        run: |
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            NDK_DIR=$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
+          fi
+          echo "Using NDK: $NDK_DIR"
+          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64"
+          export CC_aarch64_linux_android="$TOOLCHAIN/bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$TOOLCHAIN/bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/bin/aarch64-linux-android24-clang"
+          cargo build \
+            --manifest-path third_party/tinyasr/Cargo.toml \
+            --release \
+            --no-default-features \
+            --features "std c-api" \
+            --target aarch64-linux-android
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp third_party/tinyasr/target/aarch64-linux-android/release/libtinyasr.a app/src/main/jniLibs/arm64-v8a/libtinyasr.a
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:

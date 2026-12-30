@@ -100,6 +100,8 @@ import com.example.data.model.RetentionOption
 import com.example.data.model.StorageStats
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoCompressPreset
+import com.example.data.offline.TinyAsrPackId
+import com.example.data.offline.TinyAsrPackState
 import com.example.data.remote.RemoteConfig
 import com.example.ui.theme.TranscribeTextStyles
 import com.example.ui.theme.TranscribeThemeTokens
@@ -111,6 +113,7 @@ import java.util.Locale
 enum class SettingsSubPage(val title: String) {
     ROOT("Settings"),
     PROVIDER_AND_KEY("AI Models"),
+    OFFLINE_MODELS("Offline Speech Models"),
     APPEARANCE("Appearance"),
     COMPRESSION("Compression"),
     AUTO_DELETE("Auto-delete"),
@@ -124,10 +127,14 @@ enum class SettingsSubPage(val title: String) {
 fun SettingsModalFlow(
     settings: AppSettings,
     storageStats: StorageStats,
+    offlinePackStates: List<TinyAsrPackState>,
     remoteConfig: RemoteConfig,
     isCheckingUpdate: Boolean,
     initialPage: SettingsSubPage = SettingsSubPage.ROOT,
     onDismiss: () -> Unit,
+    onDownloadOfflinePack: (TinyAsrPackId) -> Unit,
+    onCancelOfflineDownload: (TinyAsrPackId) -> Unit,
+    onDeleteOfflinePack: (TinyAsrPackId) -> Unit,
     onRefreshStorage: () -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectProvider: (AiProvider) -> Unit,
@@ -247,7 +254,14 @@ fun SettingsModalFlow(
                     SettingsSubPage.ROOT -> SettingsRootMenu(
                         settings = settings,
                         storageStats = storageStats,
+                        offlinePackStates = offlinePackStates,
                         onOpenPage = { currentPage = it }
+                    )
+                    SettingsSubPage.OFFLINE_MODELS -> OfflineModelsSubScreen(
+                        packStates = offlinePackStates,
+                        onDownloadPack = onDownloadOfflinePack,
+                        onCancelDownload = onCancelOfflineDownload,
+                        onDeletePack = onDeleteOfflinePack
                     )
                     SettingsSubPage.PROVIDER_AND_KEY -> ProviderAndApiKeySubScreen(
                         settings = settings,
@@ -307,10 +321,13 @@ fun SettingsModalFlow(
 private fun SettingsRootMenu(
     settings: AppSettings,
     storageStats: StorageStats,
+    offlinePackStates: List<TinyAsrPackState>,
     onOpenPage: (SettingsSubPage) -> Unit
 ) {
     val colors = TranscribeThemeTokens.colors
     val keyStatus = if (settings.activeApiKey.isNotBlank()) "Key saved" else "No key"
+    val offlineInstalledBytes = offlinePackStates.sumOf { it.installedSizeBytes }
+    val offlineInstalledCount = offlinePackStates.count { it.isInstalled && !it.pack.isHelper }
 
     Column(
         modifier = Modifier
@@ -326,6 +343,19 @@ private fun SettingsRootMenu(
             trailingValue = "",
             tag = "settings_row_provider",
             onClick = { onOpenPage(SettingsSubPage.PROVIDER_AND_KEY) }
+        )
+
+        NativeSettingsRow(
+            icon = Icons.Outlined.Download,
+            title = "Offline Speech Models",
+            subtitle = if (offlineInstalledCount > 0) {
+                "$offlineInstalledCount language ${if (offlineInstalledCount == 1) "pack" else "packs"} downloaded"
+            } else {
+                "Download Hindi, Hinglish, Urdu, English after install"
+            },
+            trailingValue = if (offlineInstalledBytes > 0L) formatBytesReadable(offlineInstalledBytes) else "0 MB",
+            tag = "settings_row_offline_models",
+            onClick = { onOpenPage(SettingsSubPage.OFFLINE_MODELS) }
         )
 
         NativeSettingsRow(

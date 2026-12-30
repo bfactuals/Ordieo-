@@ -23,3 +23,5 @@ debug.keystore
 *.pem
 *.key
 keystore.properties
+third_party/tinyasr/target/
+app/src/main/jniLibs/*/libtinyasr.a
