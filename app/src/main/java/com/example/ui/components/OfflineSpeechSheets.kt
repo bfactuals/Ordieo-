@@ -117,7 +117,7 @@ fun OfflineModelsSubScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = pack.title,
-                            style = TranscribeTextStyles.Body,
+                            style = TranscribeTextStyles.CardTitle,
                             color = colors.text,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -310,7 +310,7 @@ fun TranscribeChooserSheet(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Use API ($apiProviderLabel)",
-                            style = TranscribeTextStyles.Body,
+                            style = TranscribeTextStyles.CardTitle,
                             color = colors.text,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -374,7 +374,7 @@ fun TranscribeChooserSheet(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = option.label,
-                            style = TranscribeTextStyles.Body,
+                            style = TranscribeTextStyles.CardTitle,
                             color = colors.text,
                             fontWeight = FontWeight.Medium
                         )
